@@ -1,2 +1,7 @@
 __pycache__/
 *.pyc
+
+# Runtime tool artifacts fetched by scripts/download_tools.sh
+/tools/
+/downloads/
+/bin/
