@@ -7,16 +7,21 @@ DOWNLOADS="$ROOT/downloads"
 
 APKTOOL_VERSION="3.0.2"
 APKTOOL_URL="https://github.com/iBotPeaches/Apktool/releases/download/v${APKTOOL_VERSION}/apktool_${APKTOOL_VERSION}.jar"
+APKEDITOR_VERSION="1.4.9"
+APKEDITOR_URL="https://github.com/REAndroid/APKEditor/releases/download/V${APKEDITOR_VERSION}/APKEditor-${APKEDITOR_VERSION}.jar"
 JRE_URL="https://api.adoptium.net/v3/binary/latest/21/ga/linux/x64/jre/hotspot/normal/eclipse"
 BUILD_TOOLS_VERSION="35"
 BUILD_TOOLS_URL="https://dl.google.com/android/repository/build-tools_r${BUILD_TOOLS_VERSION}_linux.zip"
 APPIMAGETOOL_URL="https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
 
-mkdir -p "$DOWNLOADS" "$TOOLS/apktool" "$TOOLS/android-build-tools" "$TOOLS/jre" "$ROOT/bin"
-chmod -R u+w "$TOOLS/apktool" "$TOOLS/android-build-tools" "$TOOLS/jre" "$ROOT/bin" 2>/dev/null || true
+mkdir -p "$DOWNLOADS" "$TOOLS/apktool" "$TOOLS/apkeditor" "$TOOLS/android-build-tools" "$TOOLS/jre" "$ROOT/bin"
+chmod -R u+w "$TOOLS/apktool" "$TOOLS/apkeditor" "$TOOLS/android-build-tools" "$TOOLS/jre" "$ROOT/bin" 2>/dev/null || true
 
 echo "Downloading Apktool ${APKTOOL_VERSION}..."
 curl -L --fail --retry 3 -o "$TOOLS/apktool/apktool.jar" "$APKTOOL_URL"
+
+echo "Downloading APKEditor ${APKEDITOR_VERSION}..."
+curl -L --fail --retry 3 -o "$TOOLS/apkeditor/APKEditor.jar" "$APKEDITOR_URL"
 
 echo "Downloading Temurin JRE 21..."
 curl -L --fail --retry 3 -o "$DOWNLOADS/temurin-jre21-linux-x64.tar.gz" "$JRE_URL"
@@ -65,6 +70,7 @@ echo "Detected versions:"
 "$TOOLS/jre/bin/java" -version
 "$TOOLS/jre/bin/keytool" -help >/dev/null 2>&1 || true
 "$TOOLS/jre/bin/java" -jar "$TOOLS/apktool/apktool.jar" --version
+"$TOOLS/jre/bin/java" -jar "$TOOLS/apkeditor/APKEditor.jar" -version || true
 file "$TOOLS/android-build-tools/zipalign"
 "$TOOLS/android-build-tools/apksigner" --version
 

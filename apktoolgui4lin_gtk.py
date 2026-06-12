@@ -8,6 +8,7 @@ import subprocess
 import threading
 import tempfile
 import webbrowser
+import zipfile
 from pathlib import Path
 from urllib.parse import quote, urljoin
 
@@ -49,6 +50,7 @@ DEFAULT_SETTINGS = {
     "prefer_bundled": True,
     "java": bundled_path("jre", "bin", "java"),
     "apktool": bundled_path("apktool", "apktool.jar"),
+    "apkeditor": bundled_path("apkeditor", "APKEditor.jar"),
     "zipalign": bundled_path("android-build-tools", "zipalign"),
     "apksigner": bundled_path("android-build-tools", "apksigner"),
     "keytool": bundled_path("jre", "bin", "keytool"),
@@ -63,12 +65,17 @@ DEFAULT_SETTINGS = {
 BUNDLED_TOOLS = {
     "java": bundled_path("jre", "bin", "java"),
     "apktool": bundled_path("apktool", "apktool.jar"),
+    "apkeditor": bundled_path("apkeditor", "APKEditor.jar"),
     "zipalign": bundled_path("android-build-tools", "zipalign"),
     "apksigner": bundled_path("android-build-tools", "apksigner"),
     "keytool": bundled_path("jre", "bin", "keytool"),
     "aapt": bundled_path("android-build-tools", "aapt"),
     "aapt2": bundled_path("android-build-tools", "aapt2"),
 }
+
+
+# Extensions that indicate a split-APK bundle (a zip of base.apk + split_*.apk).
+SPLIT_BUNDLE_SUFFIXES = {".apkx", ".xapk", ".apks", ".apkm"}
 
 
 def load_settings():
@@ -115,6 +122,39 @@ def apktool_command(settings, general_options=None):
     if apktool.endswith(".jar"):
         return [resolve_tool(settings, "java"), "-jar", apktool] + general_options
     return [apktool or "apktool"] + general_options
+
+
+def apkeditor_merge_command(settings, input_path, output_path):
+    apkeditor = expand(resolve_tool(settings, "apkeditor"))
+    java = resolve_tool(settings, "java")
+    return [java, "-jar", apkeditor, "m", "-i", expand(input_path), "-o", expand(output_path), "-f"]
+
+
+def is_split_bundle(path):
+    """Return True if path looks like a split-APK bundle (xapk/apks/apkm/apkx or a
+    zip containing base.apk plus at least one split apk)."""
+    path = Path(expand(path or ""))
+    if path.suffix.lower() in SPLIT_BUNDLE_SUFFIXES:
+        return True
+    if path.suffix.lower() not in (".zip", ".apk", ""):
+        return False
+    if not path.exists():
+        return False
+    try:
+        if not zipfile.is_zipfile(path):
+            return False
+        with zipfile.ZipFile(path) as archive:
+            apks = [name for name in archive.namelist() if name.lower().endswith(".apk")]
+            has_base = any(Path(name).name.lower() == "base.apk" for name in apks)
+            return has_base and len(apks) > 1
+    except (OSError, zipfile.BadZipFile):
+        return False
+
+
+def merged_apk_path(bundle_path):
+    """Path of the universal APK produced by merging a bundle, next to the original."""
+    bundle = Path(expand(bundle_path))
+    return bundle.with_name(bundle.stem + "-merged.apk")
 
 
 def tool_environment():
@@ -366,7 +406,12 @@ class ApkToolGui(Gtk.Application):
         frame_path = self.entry("dec_frame_path", "~/.local/share/apktool/framework")
         frame_tag = self.entry("dec_frame_tag", "optional tag")
         shared_lib = self.entry("dec_lib", "package:/path/framework.apk")
-        box.append(self.row("Source APK", apk, lambda _b: self.choose_file(apk, "Select APK", self.on_decompile_apk_selected)))
+        box.append(self.row("Source APK", apk, lambda _b: self.choose_file(
+            apk,
+            "Select APK or bundle",
+            self.on_decompile_apk_selected,
+            patterns={"APK / bundles": ["*.apk", "*.apkx", "*.xapk", "*.apks", "*.apkm", "*.zip"]},
+        )))
         box.append(self.row("Output folder", output, lambda _b: self.choose_folder(output, "Select output folder")))
         box.append(self.row("Framework path (-p)", frame_path, lambda _b: self.choose_folder(frame_path, "Select framework path")))
         box.append(self.row("Framework tag (-t)", frame_tag))
@@ -800,8 +845,8 @@ class ApkToolGui(Gtk.Application):
         })
         self.load_settings_into_ui()
 
-    def choose_file(self, entry, title, callback=None):
-        self.open_file_dialog("file", entry, title, callback)
+    def choose_file(self, entry, title, callback=None, patterns=None):
+        self.open_file_dialog("file", entry, title, callback, patterns)
 
     def choose_folder(self, entry, title, callback=None):
         self.open_file_dialog("folder", entry, title, callback)
@@ -809,10 +854,38 @@ class ApkToolGui(Gtk.Application):
     def choose_save(self, entry, title, callback=None):
         self.open_file_dialog("save", entry, title, callback)
 
-    def open_file_dialog(self, mode, entry, title, callback=None):
+    def build_file_filters(self, patterns):
+        """Build a Gio.ListStore of Gtk.FileFilter from {name: [patterns]} plus an
+        'All files' catch-all. Returns (filters, default) or (None, None)."""
+        try:
+            filters = Gio.ListStore.new(Gtk.FileFilter)
+            default = None
+            for name, globs in patterns.items():
+                file_filter = Gtk.FileFilter()
+                file_filter.set_name(name)
+                for glob in globs:
+                    file_filter.add_pattern(glob)
+                filters.append(file_filter)
+                if default is None:
+                    default = file_filter
+            all_filter = Gtk.FileFilter()
+            all_filter.set_name("All files")
+            all_filter.add_pattern("*")
+            filters.append(all_filter)
+            return filters, default
+        except Exception:
+            return None, None
+
+    def open_file_dialog(self, mode, entry, title, callback=None, patterns=None):
         if hasattr(Gtk, "FileDialog"):
             dialog = Gtk.FileDialog()
             dialog.set_title(title)
+            if patterns and mode == "file":
+                filters, default = self.build_file_filters(patterns)
+                if filters is not None:
+                    dialog.set_filters(filters)
+                    if default is not None:
+                        dialog.set_default_filter(default)
             try:
                 if mode == "folder":
                     dialog.select_folder(self.window, None, self.on_file_dialog_result, (dialog, entry, mode, title, callback))
@@ -891,6 +964,9 @@ class ApkToolGui(Gtk.Application):
     def default_decode_output(self, apk_path):
         path = Path(apk_path)
         suffix = "_src"
+        if is_split_bundle(apk_path):
+            # Decode runs on the merged universal APK, so derive the name from it.
+            path = merged_apk_path(apk_path)
         if path.suffix.lower() == ".apk":
             return str(path.with_suffix("").with_name(path.stem + suffix))
         return str(path.parent / (path.name + suffix))
@@ -900,6 +976,11 @@ class ApkToolGui(Gtk.Application):
         current = output.get_text().strip()
         if not current or current.endswith("_src") or current.endswith(".out"):
             output.set_text(self.default_decode_output(path))
+        if is_split_bundle(path):
+            self.append_log(
+                f"{Path(path).name} is a split-APK bundle; its splits will be merged "
+                "into a single APK automatically when you decode."
+            )
 
     def on_info_apk_selected(self, _path):
         self.on_apk_info_summary(None)
@@ -981,7 +1062,7 @@ class ApkToolGui(Gtk.Application):
         self.status_label.set_text(text)
         return False
 
-    def run_command(self, label, command, cwd=None):
+    def run_command(self, label, command, cwd=None, on_success=None):
         if self.process:
             self.append_log("A task is already running.")
             return
@@ -1007,6 +1088,9 @@ class ApkToolGui(Gtk.Application):
                 code = self.process.wait()
                 GLib.idle_add(self.append_log, f"[exit {code}]")
                 GLib.idle_add(self.set_status, "Completed" if code == 0 else "Error")
+                if code == 0 and on_success is not None:
+                    self.process = None
+                    GLib.idle_add(on_success)
             except FileNotFoundError as exc:
                 GLib.idle_add(self.append_log, f"Tool not found: {exc}")
                 GLib.idle_add(self.set_status, "Error")
@@ -1164,6 +1248,7 @@ class ApkToolGui(Gtk.Application):
         checks = {
             "java": tool_exists(resolve_tool(self.settings, "java")),
             "apktool": tool_exists(resolve_tool(self.settings, "apktool")),
+            "apkeditor": tool_exists(resolve_tool(self.settings, "apkeditor")),
             "zipalign": tool_exists(resolve_tool(self.settings, "zipalign")),
             "apksigner": tool_exists(resolve_tool(self.settings, "apksigner")),
             "keytool": tool_exists(resolve_tool(self.settings, "keytool")),
@@ -1179,6 +1264,7 @@ class ApkToolGui(Gtk.Application):
         commands = [
             ("Java", [resolve_tool(self.settings, "java"), "-version"]),
             ("Apktool", apktool_command(self.settings) + ["--version"]),
+            ("APKEditor", [resolve_tool(self.settings, "java"), "-jar", resolve_tool(self.settings, "apkeditor"), "-version"]),
             ("aapt", [resolve_tool(self.settings, "aapt"), "version"]),
             ("aapt2", [resolve_tool(self.settings, "aapt2"), "version"]),
             ("apksigner", [resolve_tool(self.settings, "apksigner"), "--version"]),
@@ -1755,6 +1841,37 @@ class ApkToolGui(Gtk.Application):
         output = self.require("dec_output", "output folder")
         if not apk or not output:
             return
+        if is_split_bundle(apk):
+            self.decode_bundle(apk, output)
+            return
+        self.run_decode(apk, output)
+
+    def decode_bundle(self, bundle, output):
+        """Merge a split-APK bundle into a universal APK, then decode that result."""
+        if self.process:
+            self.append_log("A task is already running.")
+            return
+        apkeditor = expand(resolve_tool(self.settings, "apkeditor"))
+        if not Path(apkeditor).exists():
+            self.append_log(
+                f"APKEditor.jar not found at {apkeditor}. Run scripts/download_tools.sh to fetch it."
+            )
+            self.set_status("Error")
+            return
+        merged = merged_apk_path(bundle)
+        if merged.exists() and not self.active("dec_force"):
+            self.append_log(f"Reusing existing merged APK: {merged} (enable Overwrite to re-merge)")
+            self.run_decode(str(merged), output)
+            return
+        self.append_log(f"Detected split bundle. Merging splits into {merged.name} before decoding...")
+        command = apkeditor_merge_command(self.settings, bundle, str(merged))
+        self.run_command(
+            "Merging bundle",
+            command,
+            on_success=lambda: self.run_decode(str(merged), output),
+        )
+
+    def run_decode(self, apk, output):
         command = apktool_command(self.settings, self.apktool_general_options("dec")) + ["d", apk, "-o", output]
         if self.active("dec_force"):
             command.append("-f")

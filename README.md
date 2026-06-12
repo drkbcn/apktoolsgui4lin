@@ -15,6 +15,7 @@ APK -> decode -> edit project -> build -> zipalign -> sign -> verify
 This project does not reimplement APK decoding or signing logic. It orchestrates established tools:
 
 - [iBotPeaches/Apktool](https://github.com/iBotPeaches/Apktool) for decoding and rebuilding APK projects.
+- [REAndroid/APKEditor](https://github.com/REAndroid/APKEditor) for merging split-APK bundles (`.apkx`/`.xapk`/`.apks`/`.apkm`) into a single APK.
 - Android SDK Build Tools for `aapt`, `aapt2`, `zipalign`, and `apksigner`.
 - Eclipse Temurin/OpenJDK runtime for Java-based tooling.
 - AppImage packaging for portable Linux distribution.
@@ -25,6 +26,7 @@ The goal is to provide a comfortable Linux desktop frontend around those tools, 
 
 - Native GTK desktop UI for Linux.
 - Decode APKs with Apktool.
+- Split-APK bundle support (`.apkx`, `.xapk`, `.apks`, `.apkm`): merged into a single universal APK with APKEditor and decoded automatically.
 - Rebuild decoded projects.
 - Build, align, and sign in one pipeline.
 - Create and use debug keystores.
