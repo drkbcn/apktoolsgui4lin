@@ -5,3 +5,6 @@ __pycache__/
 /tools/
 /downloads/
 /bin/
+
+# Build output
+/dist/
