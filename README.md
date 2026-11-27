@@ -10,6 +10,16 @@ The core workflow is simple:
 APK -> decode -> edit project -> build -> zipalign -> sign -> verify
 ```
 
+## Screenshots
+
+| Decode | APK Search |
+| --- | --- |
+| ![Decode tab](docs/screenshots/decode.png) | ![APK Search tab](docs/screenshots/search.png) |
+
+| Info APK | Build |
+| --- | --- |
+| ![Info APK tab](docs/screenshots/info.png) | ![Build tab](docs/screenshots/build.png) |
+
 ## What It Is Based On
 
 This project does not reimplement APK decoding or signing logic. It orchestrates established tools:
@@ -89,7 +99,7 @@ Search APKPure by app name or package name from inside the app. Results are show
 - `Open in APKPure` link
 - direct download with a progress bar
 
-The integration talks to APKPure's unofficial mobile API (`api.pureapk.com`) with plain Python (`apkpure.py`, standard library only), because the APKPure website sits behind a Cloudflare challenge that blocks automated clients. Many apps are served as `XAPK` bundles (a zip of split APKs); unzip them and use the base `.apk` with Apktool. If APKPure changes the API, use `Open in APKPure` and download from the browser.
+The integration talks to APKPure's unofficial mobile API (`api.pureapk.com`) with plain Python (`apkpure.py`, standard library only), because the APKPure website sits behind a Cloudflare challenge that blocks automated clients. Many apps are served as `XAPK` bundles (a zip of split APKs); select the downloaded bundle in the Decode tab and its splits are merged into one APK automatically. If APKPure changes the API, use `Open in APKPure` and download from the browser.
 
 > APKCombo, used by earlier versions, shut down and is no longer supported.
 
@@ -228,6 +238,8 @@ ARCH=x86_64 ./bin/appimagetool-x86_64.AppImage \
   dist/APKTool_GUI_4_Linux-x86_64.AppImage
 ```
 
+Prebuilt AppImages are published on the [Releases](https://github.com/drkbcn/apktoolgui4lin/releases) page.
+
 Current generated AppImage:
 
 ```bash
@@ -256,6 +268,7 @@ scripts/download_tools.sh    Download helper for portable tools
 packaging/                   AppImage/AppDir files
 dist/                        Generated AppDir and AppImage output
 bin/                         Downloaded appimagetool
+docs/screenshots/            README screenshots
 ```
 
 ## Notes On Portability
@@ -271,7 +284,6 @@ Some APKs contain resources that `aapt2` rejects, such as PNG files with invalid
 ## Roadmap
 
 - Bundle the Python/GTK runtime for a fully self-contained AppImage.
-- Add APK/APKS/XAPK split handling.
 - Add ADB install/pull helpers.
 - Improve APK Info and APKPure Search with icons and manifest component summaries.
 - Add presets for common decode/build/sign workflows.
